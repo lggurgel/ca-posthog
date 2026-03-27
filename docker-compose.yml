@@ -1,0 +1,231 @@
+# =============================================================================
+# PostHog Local Development / Testing Compose
+# This mirrors the Railway deployment for local validation.
+# Usage: docker compose up -d
+# =============================================================================
+
+services:
+  db:
+    build: ./services/db
+    environment:
+      POSTGRES_USER: posthog
+      POSTGRES_PASSWORD: posthog
+      POSTGRES_DB: posthog
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U posthog"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    build: ./services/redis
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+
+  clickhouse:
+    build: ./services/clickhouse
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+
+  kafka:
+    build: ./services/kafka
+    volumes:
+      - kafka-data:/var/lib/redpanda
+    ports:
+      - "9092:9092"
+      - "9644:9644"
+
+  minio:
+    build: ./services/minio
+    environment:
+      MINIO_ROOT_USER: posthog
+      MINIO_ROOT_PASSWORD: posthog123456
+    volumes:
+      - minio-data:/data
+    ports:
+      - "19000:9000"
+      - "19001:9001"
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 posthog posthog123456 &&
+      mc mb --ignore-existing local/posthog &&
+      echo 'Bucket created'
+      "
+    restart: "no"
+
+  temporal:
+    build: ./services/temporal
+    environment:
+      DB: postgresql
+      DB_PORT: 5432
+      POSTGRES_SEEDS: db
+      POSTGRES_USER: posthog
+      POSTGRES_PWD: posthog
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "7233:7233"
+
+  posthog-web:
+    build: ./services/posthog-web
+    environment:
+      SECRET_KEY: "local-dev-secret-key-not-for-production"
+      SITE_URL: "http://localhost:8000"
+      DATABASE_URL: "postgres://posthog:posthog@db:5432/posthog"
+      REDIS_URL: "redis://redis:6379"
+      CLICKHOUSE_HOST: "clickhouse"
+      CLICKHOUSE_DATABASE: "posthog"
+      CLICKHOUSE_USER: "posthog"
+      CLICKHOUSE_PASSWORD: ""
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      KAFKA_HOSTS: "kafka:9092"
+      OBJECT_STORAGE_ENDPOINT: "http://minio:9000"
+      OBJECT_STORAGE_ACCESS_KEY_ID: "posthog"
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: "posthog123456"
+      OBJECT_STORAGE_BUCKET: "posthog"
+      OBJECT_STORAGE_ENABLED: "true"
+      TEMPORAL_HOST: "temporal"
+      TEMPORAL_PORT: "7233"
+      IS_BEHIND_PROXY: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      clickhouse:
+        condition: service_started
+      kafka:
+        condition: service_started
+      minio-init:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+  posthog-worker:
+    build: ./services/posthog-worker
+    environment:
+      SECRET_KEY: "local-dev-secret-key-not-for-production"
+      SITE_URL: "http://localhost:8000"
+      DATABASE_URL: "postgres://posthog:posthog@db:5432/posthog"
+      REDIS_URL: "redis://redis:6379"
+      CLICKHOUSE_HOST: "clickhouse"
+      CLICKHOUSE_DATABASE: "posthog"
+      CLICKHOUSE_USER: "posthog"
+      CLICKHOUSE_PASSWORD: ""
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      KAFKA_HOSTS: "kafka:9092"
+      OBJECT_STORAGE_ENDPOINT: "http://minio:9000"
+      OBJECT_STORAGE_ACCESS_KEY_ID: "posthog"
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: "posthog123456"
+      OBJECT_STORAGE_BUCKET: "posthog"
+      OBJECT_STORAGE_ENABLED: "true"
+      TEMPORAL_HOST: "temporal"
+      TEMPORAL_PORT: "7233"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      clickhouse:
+        condition: service_started
+      kafka:
+        condition: service_started
+
+  posthog-plugins:
+    build: ./services/posthog-plugins
+    environment:
+      SECRET_KEY: "local-dev-secret-key-not-for-production"
+      DATABASE_URL: "postgres://posthog:posthog@db:5432/posthog"
+      REDIS_URL: "redis://redis:6379"
+      CLICKHOUSE_HOST: "clickhouse"
+      CLICKHOUSE_DATABASE: "posthog"
+      CLICKHOUSE_USER: "posthog"
+      CLICKHOUSE_PASSWORD: ""
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      KAFKA_HOSTS: "kafka:9092"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      clickhouse:
+        condition: service_started
+      kafka:
+        condition: service_started
+
+  posthog-events:
+    build: ./services/posthog-events
+    environment:
+      SECRET_KEY: "local-dev-secret-key-not-for-production"
+      DATABASE_URL: "postgres://posthog:posthog@db:5432/posthog"
+      REDIS_URL: "redis://redis:6379"
+      CLICKHOUSE_HOST: "clickhouse"
+      CLICKHOUSE_DATABASE: "posthog"
+      CLICKHOUSE_USER: "posthog"
+      CLICKHOUSE_PASSWORD: ""
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      KAFKA_HOSTS: "kafka:9092"
+      OBJECT_STORAGE_ENDPOINT: "http://minio:9000"
+      OBJECT_STORAGE_ACCESS_KEY_ID: "posthog"
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: "posthog123456"
+      OBJECT_STORAGE_BUCKET: "posthog"
+      OBJECT_STORAGE_ENABLED: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      clickhouse:
+        condition: service_started
+      kafka:
+        condition: service_started
+
+  temporal-worker:
+    build: ./services/temporal-worker
+    environment:
+      SECRET_KEY: "local-dev-secret-key-not-for-production"
+      DATABASE_URL: "postgres://posthog:posthog@db:5432/posthog"
+      REDIS_URL: "redis://redis:6379"
+      CLICKHOUSE_HOST: "clickhouse"
+      CLICKHOUSE_DATABASE: "posthog"
+      CLICKHOUSE_USER: "posthog"
+      CLICKHOUSE_PASSWORD: ""
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      KAFKA_HOSTS: "kafka:9092"
+      TEMPORAL_HOST: "temporal"
+      TEMPORAL_PORT: "7233"
+    depends_on:
+      temporal:
+        condition: service_started
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  redis-data:
+  clickhouse-data:
+  kafka-data:
+  minio-data:

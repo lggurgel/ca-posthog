@@ -1,0 +1,13 @@
+.env
+.env.*
+!env.example
+secrets/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+data/
+volumes/
+backups/
+*.log

@@ -1,0 +1,21 @@
+# Temporal dynamic configuration for PostHog
+# See: https://docs.temporal.io/references/dynamic-configuration
+
+frontend.keepAliveMaxConnectionAge:
+  - value: 5m
+
+system.forceSearchAttributesCacheRefreshOnRead:
+  - value: true
+
+limit.maxIDLength:
+  - value: 255
+    constraints: {}
+
+# History settings
+history.maximumSignalCountPerExecution:
+  - value: 10000
+    constraints: {}
+
+# Archival disabled by default
+archival.enable:
+  - value: false

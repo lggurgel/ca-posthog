@@ -1,0 +1,94 @@
+# PostHog Caddy Reverse Proxy for Railway
+# Railway handles TLS termination, so we listen on plain HTTP internally
+
+:{$PORT:8080} {
+    # Health check endpoint
+    handle /health {
+        respond "OK" 200
+    }
+
+    # PostHog Decide endpoint (feature flags) — low latency
+    handle /decide/* {
+        reverse_proxy http://posthog-web.railway.internal:8000 {
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up Host {host}
+            transport http {
+                dial_timeout 5s
+                response_header_timeout 30s
+            }
+        }
+    }
+
+    # Batch event capture — higher timeouts
+    handle /batch {
+        reverse_proxy http://posthog-web.railway.internal:8000 {
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up Host {host}
+            transport http {
+                dial_timeout 10s
+                response_header_timeout 60s
+            }
+        }
+    }
+
+    # Event capture endpoint
+    handle /e/* {
+        reverse_proxy http://posthog-web.railway.internal:8000 {
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up Host {host}
+        }
+    }
+
+    # Live events via WebSocket
+    handle /live/* {
+        reverse_proxy http://posthog-web.railway.internal:8000 {
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up Host {host}
+            header_up Connection {header.Connection}
+            header_up Upgrade {header.Upgrade}
+        }
+    }
+
+    # Static files caching
+    handle /static/* {
+        reverse_proxy http://posthog-web.railway.internal:8000 {
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up Host {host}
+        }
+        header Cache-Control "public, max-age=31536000, immutable"
+    }
+
+    # Everything else → PostHog web
+    handle {
+        reverse_proxy http://posthog-web.railway.internal:8000 {
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up Host {host}
+
+            transport http {
+                dial_timeout 10s
+                response_header_timeout 120s
+            }
+        }
+    }
+
+    # Security headers
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options SAMEORIGIN
+        Referrer-Policy strict-origin-when-cross-origin
+        -Server
+    }
+
+    # Access logging
+    log {
+        output stdout
+        format json
+        level WARN
+    }
+}
